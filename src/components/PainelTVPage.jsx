@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { query, collection, where, onSnapshot, limit, orderBy } from "firebase/firestore";
 import { useAuth } from "../contexts/AuthContext";
-import { getFriendlyFirebaseError, normalizeName, playBeep, simplify } from "../utils";
+import { getFriendlyFirebaseError, normalizeName, simplify } from "../utils";
 import SaoLuisLogo from "../assets/SaoLuis.png";
 import Relogio from "./Relogio";
 import { useLocation } from "react-router-dom";
@@ -144,6 +144,21 @@ const montarUrlsMp3 = (chunk) => {
 let audioCtxGlobal = null;
 let audioAtual = null;
 let anuncioSeq = 0;
+/** Mesmo elemento HTMLAudio reutilizado (TVs bloqueiam new Audio() sem gesto) */
+let ttsAudioEl = null;
+
+const garantirTtsAudioEl = () => {
+  if (!ttsAudioEl) {
+    ttsAudioEl = new Audio();
+    ttsAudioEl.preload = "auto";
+    ttsAudioEl.volume = 1.0;
+    try {
+      ttsAudioEl.setAttribute("playsinline", "true");
+      ttsAudioEl.setAttribute("webkit-playsinline", "true");
+    } catch (_) {}
+  }
+  return ttsAudioEl;
+};
 
 const pararAudioAtual = () => {
   anuncioSeq += 1;
@@ -153,8 +168,15 @@ const pararAudioAtual = () => {
       audioAtual.onerror = null;
       audioAtual.onplaying = null;
       audioAtual.pause();
-      audioAtual.removeAttribute("src");
-      audioAtual.load();
+      if (audioAtual !== ttsAudioEl) {
+        audioAtual.removeAttribute("src");
+        audioAtual.load();
+      } else {
+        try {
+          audioAtual.removeAttribute("src");
+          audioAtual.load();
+        } catch (_) {}
+      }
     } catch (_) {}
     audioAtual = null;
   }
@@ -182,6 +204,138 @@ const isNotAllowedError = (err) => {
   return msg.includes("notallowed") || msg.includes("not allowed") || msg.includes("autoplay");
 };
 
+/** Gera WAV de beep em memória (não depende de URL externa) */
+const criarBeepDataUri = (freq = 880, durSec = 0.2, sampleRate = 22050) => {
+  const n = Math.floor(sampleRate * durSec);
+  const dataSize = n * 2;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataSize, true);
+  for (let i = 0; i < n; i++) {
+    const t = i / sampleRate;
+    const env = Math.min(1, i / 200) * Math.min(1, (n - i) / 400);
+    const sample = Math.sin(2 * Math.PI * freq * t) * 0.35 * env;
+    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true);
+  }
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return `data:audio/wav;base64,${btoa(binary)}`;
+};
+
+let beepDataUriCache = null;
+const getBeepDataUri = () => {
+  if (!beepDataUriCache) beepDataUriCache = criarBeepDataUri();
+  return beepDataUriCache;
+};
+
+/** Player de beep reutilizado — na TV só toca se foi "desbloqueado" no gesto do usuário */
+let beepAudioEl = null;
+const garantirBeepAudioEl = () => {
+  if (!beepAudioEl) {
+    beepAudioEl = new Audio(getBeepDataUri());
+    beepAudioEl.preload = "auto";
+    beepAudioEl.volume = 0.8;
+    try {
+      beepAudioEl.setAttribute("playsinline", "true");
+      beepAudioEl.setAttribute("webkit-playsinline", "true");
+    } catch (_) {}
+  }
+  return beepAudioEl;
+};
+
+/** Priming no unlock: sem isso o beep futuro (vindo do Firestore) fica mudo na TV */
+const prepararBeepNoGesto = async () => {
+  try {
+    const audio = garantirBeepAudioEl();
+    audio.currentTime = 0;
+    await audio.play();
+    audio.pause();
+    audio.currentTime = 0;
+    return true;
+  } catch (e) {
+    dwarn("[Audio] Priming beep: " + (e?.message || e));
+    return false;
+  }
+};
+
+/**
+ * Beep confiável para TV: 1) AudioContext já desbloqueado 2) WAV no mesmo HTMLAudio do unlock.
+ * Antes: novo AudioContext a cada chamada → suspended → mudo na Samsung/HQ.
+ */
+const tocarBeepConfiavel = async () => {
+  try {
+    const ctx = await garantirAudioContext();
+    if (ctx && ctx.state === "running") {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.35, ctx.currentTime);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+      osc.stop(ctx.currentTime + 0.22);
+      dlog("[Audio] Beep via AudioContext OK");
+      return true;
+    }
+  } catch (e) {
+    dwarn("[Audio] Beep AudioContext falhou: " + (e?.message || e));
+  }
+
+  try {
+    const audio = garantirBeepAudioEl();
+    try { audio.pause(); } catch (_) {}
+    audio.currentTime = 0;
+    await audio.play();
+    dlog("[Audio] Beep via HTMLAudio OK");
+    return true;
+  } catch (e) {
+    dwarn("[Audio] Beep HTMLAudio falhou: " + (e?.message || e));
+    return false;
+  }
+};
+
+/** Mantém o áudio "acordado" na TV (evita suspender após minutos ociosos) */
+const manterAudioVivo = async () => {
+  try {
+    const ctx = await garantirAudioContext();
+    if (ctx?.state === "suspended") await ctx.resume();
+    // Reusa o elemento TTS (já desbloqueado) — new Audio() silencioso não ajuda na TV
+    const audio = garantirTtsAudioEl();
+    if (!audioAtual) {
+      const silentSrc =
+        "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+      const prevVol = audio.volume;
+      audio.volume = 0.01;
+      audio.src = silentSrc;
+      try {
+        await audio.play();
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+      } catch (_) {}
+      audio.volume = prevVol;
+    }
+  } catch (_) {}
+};
+
 /**
  * Toca um MP3. Se o play() iniciar, NÃO tenta outra URL (evita eco/duplicação na TV).
  * Retorna: true | false | "blocked"
@@ -190,14 +344,15 @@ const isNotAllowedError = (err) => {
 const tocarElementoAudio = (src, timeoutMs = 45000) =>
   new Promise((resolve) => {
     const meuSeq = anuncioSeq;
-    const audio = new Audio();
-    audio.preload = "auto";
-    audio.volume = 1.0;
+    // Reusa o mesmo elemento desbloqueado no "Ativar Som" (crítico em Samsung/HQ)
+    const audio = garantirTtsAudioEl();
     try {
-      audio.setAttribute("playsinline", "true");
-      audio.setAttribute("webkit-playsinline", "true");
+      audio.onended = null;
+      audio.onerror = null;
+      audio.onplaying = null;
+      audio.pause();
     } catch (_) {}
-    // Não usar crossOrigin — quebra Google TTS em Tizen/HQ
+    audio.volume = 1.0;
     audioAtual = audio;
 
     let finalizado = false;
@@ -207,6 +362,11 @@ const tocarElementoAudio = (src, timeoutMs = 45000) =>
       if (finalizado) return;
       finalizado = true;
       clearTimeout(timeoutId);
+      try {
+        audio.onended = null;
+        audio.onerror = null;
+        audio.onplaying = null;
+      } catch (_) {}
       if (audioAtual === audio) audioAtual = null;
       resolve(resultado);
     };
@@ -448,7 +608,28 @@ const falarTextoUniversal = (() => {
 
     if (ehTV) {
       forcarMP3();
-      return usarMP3(`TV ${marcaTvDetectada()} — narração por áudio MP3`);
+      const mp3 = await usarMP3(`TV ${marcaTvDetectada()} — narração por áudio MP3`);
+      if (mp3 === true || mp3 === "blocked") return mp3;
+
+      // Google TTS falha às vezes na TV — tenta nativo sem marcar autoplayBlocked
+      if (window.speechSynthesis) {
+        try {
+          dwarn("[TTS] MP3 falhou na TV — tentando speechSynthesis nativo");
+          const okNativo = await falarViaNativo(texto);
+          if (okNativo) {
+            ttsStatus.anunciosFeitos++;
+            ttsStatus.ultimoAnuncioTs = new Date();
+            ttsStatus.ultimoErro = null;
+            ttsStatus.estrategia = "nativo-fallback-tv";
+            notificarTTS();
+            dlog("[TTS] ✅ Anunciou via nativo (fallback TV)");
+            return true;
+          }
+        } catch (e) {
+          dwarn("[TTS] Fallback nativo na TV falhou: " + (e?.message || e));
+        }
+      }
+      return false;
     }
 
     if (estrategiaCacheada === "mp3") {
@@ -746,6 +927,17 @@ function PainelTVPage({
     somAtivoRef.current = somAtivo;
   }, [somAtivo]);
 
+  // Mantém AudioContext / player acordados na TV (evita mudo após ociosidade)
+  useEffect(() => {
+    if (!somAtivo) return undefined;
+    manterAudioVivo().catch(() => {});
+    const id = setInterval(() => {
+      if (!somAtivoRef.current) return;
+      manterAudioVivo().catch(() => {});
+    }, 2.5 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [somAtivo]);
+
   useEffect(() => {
     lastChamadoRef.current = { id: null, ts: null };
     chamandoRawRef.current = null;
@@ -774,6 +966,22 @@ function PainelTVPage({
       dlog("[Audio] Tentando desbloquear áudio...");
       await garantirAudioContext();
 
+      // Priming do player TTS (mesmo elemento usado nas chamadas)
+      try {
+        const ttsEl = garantirTtsAudioEl();
+        ttsEl.src =
+          "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+        ttsEl.volume = 0.01;
+        await ttsEl.play();
+        ttsEl.pause();
+        ttsEl.removeAttribute("src");
+        ttsEl.load();
+        ttsEl.volume = 1.0;
+        dlog("[Audio] Player TTS desbloqueado");
+      } catch (e) {
+        dwarn("[Audio] Priming TTS: " + (e?.message || e));
+      }
+
       try {
         const silentAudio = new Audio(
           "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA"
@@ -785,8 +993,9 @@ function PainelTVPage({
         dwarn("[Audio] Silent play: " + (e?.message || e));
       }
 
-      // Beep curto como prova de áudio (sem frase longa que gera eco/falha)
-      try { playBeep(); } catch (_) {}
+      // Priming + beep: garante que chamadas futuras (sem gesto) ainda bipem
+      await prepararBeepNoGesto().catch(() => false);
+      await tocarBeepConfiavel().catch(() => false);
 
       if (ehSmartTV() || isSamsungTV() || isHqTV()) {
         falarTextoUniversal.forcarMP3?.();
@@ -1027,7 +1236,8 @@ function PainelTVPage({
         setAnunciando(true);
         try {
           await garantirAudioContext();
-          try { playBeep(); } catch (_) {}
+          await manterAudioVivo().catch(() => {});
+          await tocarBeepConfiavel().catch(() => false);
           const resultado = await anunciarChamada(novoChamado, nomePrincipal);
           // Só pede "reativar som" se o navegador bloqueou autoplay de verdade
           if (resultado === "blocked") {
