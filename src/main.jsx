@@ -3,6 +3,8 @@ import ReactDOM from "react-dom/client";
 import { HashRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "./contexts/AuthContext";
+import ManutencaoPage from "./components/ManutencaoPage";
+import { MANUTENCAO_BANCO } from "./manutencao";
 import "./index.css";
 
 const Router = ({ children }) => (
@@ -89,11 +91,15 @@ const mountApp = () => {
     const root = ReactDOM.createRoot(rootElement);
     root.render(
       <React.StrictMode>
-        <Router>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
-        </Router>
+        {MANUTENCAO_BANCO ? (
+          <ManutencaoPage />
+        ) : (
+          <Router>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </Router>
+        )}
       </React.StrictMode>
     );
     const loader = document.getElementById("root-loader");
