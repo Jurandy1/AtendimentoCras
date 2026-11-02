@@ -10,7 +10,7 @@
 
     <title>Sistema - Centro Pop</title>
     <style>
-      body { margin: 0; padding: 0; background-color: #000; font-family: system-ui, sans-serif; }
+      body { margin: 0; padding: 0; background-color: #F5F5F5; font-family: 'Raleway', system-ui, sans-serif; }
       #root-loader {
         position: fixed;
         top: 0;
@@ -21,20 +21,26 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        text-align: center;
-        padding: 32px;
-        box-sizing: border-box;
         font-family: system-ui, -apple-system, sans-serif;
         z-index: 9999;
-        background-color: #000;
-        color: #fff;
+        background-color: #F5F5F5;
+      }
+      .loader-spinner {
+        width: 48px;
+        height: 48px;
+        border: 5px solid #e5e7eb;
+        border-top-color: #1351B4;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+        margin-bottom: 16px;
       }
       .loader-text {
-        color: #fff;
-        font-weight: 500;
-        font-size: clamp(1.25rem, 3vw, 2rem);
-        letter-spacing: 0.02em;
-        line-height: 1.4;
+        color: #1351B4;
+        font-weight: 600;
+        font-size: 1.125rem;
+      }
+      @keyframes spin {
+        to { transform: rotate(360deg); }
       }
     </style>
     <script type="module" src="/src/main.jsx"></script>
@@ -42,7 +48,8 @@
   <body>
     <div id="root">
       <div id="root-loader">
-        <div class="loader-text">Manutenção para ajuste de banco de dados</div>
+        <div class="loader-spinner"></div>
+        <div class="loader-text">Carregando Sistema...</div>
       </div>
     </div>
   </body>
