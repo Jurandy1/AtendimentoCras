@@ -124,16 +124,23 @@ export const useFichaUsuarios = () => {
       // vamos usar uma abordagem híbrida:
       // 1. Buscar atendimentos realizados por ESTE técnico (quem atendeu)
       // 2. Filtrar CPFs únicos - usuários só aparecem para quem já fez atendimento com eles
-      const atendenteId = userProfile?.id || userProfile?.uid;
-      if (!atendenteId) {
+      const ids = [...new Set(
+        [userProfile?.id, userProfile?.uid]
+          .map((v) => String(v || "").trim())
+          .filter(Boolean)
+      )];
+      if (ids.length === 0) {
         setUsuarios([]);
         setLoadingLista(false);
         return;
       }
 
       const PAGE_SIZE = 20;
+      // Alguns cadastros usam doc id ≠ uid; atendimentos podem ter sido gravados com qualquer um.
       let constraints = [
-        where('atendente_id', '==', atendenteId),
+        ids.length === 1
+          ? where('atendente_id', '==', ids[0])
+          : where('atendente_id', 'in', ids),
         orderBy('hora_fim', 'desc')
       ];
 

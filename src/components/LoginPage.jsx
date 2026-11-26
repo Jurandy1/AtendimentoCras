@@ -11,6 +11,8 @@ import {
   getDocs,
   doc,
   setDoc,
+  deleteDoc,
+  deleteField,
 } from "firebase/firestore";
 import { Tv } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -19,6 +21,69 @@ import SaoLuisLogo from "../assets/SaoLuis.png";
 import Input from "./ui/Input";
 import Button from "./ui/Button";
 import { normalizeRole } from "../utils/helpers";
+
+const isGestaoRole = (raw) => {
+  const role = normalizeRole(raw || "");
+  return ["coordenador", "coordenadora", "admin", "superintendente", "master", "super_admin"].includes(
+    role
+  );
+};
+
+const pickAtendenteDoc = (docs) => {
+  if (!docs?.length) return null;
+  const gestao = docs.find((d) =>
+    isGestaoRole(d.data()?.roleNorm || d.data()?.role || d.data()?.cargo)
+  );
+  return gestao || docs[0];
+};
+
+/** Se o UID Auth ficou com ficha de outra pessoa e existe doc fantasma de gestão no mesmo e-mail, restaura. */
+const repairOverwrittenGestaoProfile = async ({ db, appId, uid, emailNorm, docs }) => {
+  if (!uid || !emailNorm || !docs?.length) return null;
+  const gestaoDoc = docs.find((d) =>
+    isGestaoRole(d.data()?.roleNorm || d.data()?.role || d.data()?.cargo)
+  );
+  const uidDoc = docs.find((d) => d.id === uid) || null;
+  if (!gestaoDoc || !uidDoc || gestaoDoc.id === uidDoc.id) return null;
+  if (isGestaoRole(uidDoc.data()?.roleNorm || uidDoc.data()?.role || uidDoc.data()?.cargo)) {
+    return gestaoDoc;
+  }
+
+  const source = gestaoDoc.data() || {};
+  const roleNorm = normalizeRole(source.roleNorm || source.role || source.cargo || "coordenador");
+  const restored = {
+    nome: source.nome || emailNorm,
+    email: emailNorm,
+    uid,
+    role: source.role || "coordenadora",
+    roleNorm,
+    cargo: source.cargo || "Coordenador(a)",
+    cras_id: source.cras_id || "",
+    tipos_atende: Array.isArray(source.tipos_atende) ? source.tipos_atende : [],
+    salas_permitidas: Array.isArray(source.salas_permitidas) ? source.salas_permitidas : [],
+    permissions: Array.isArray(source.permissions) ? source.permissions : [],
+    matricula: source.matricula || null,
+    guiche: source.guiche || "",
+    status: source.status || "offline",
+    emAtendimento: false,
+    atendimentoAtualId: null,
+    pausaInicio: null,
+    pausaMotivo: null,
+    senha: deleteField(),
+    aliasIds: deleteField(),
+    updatedAt: new Date(),
+  };
+
+  await setDoc(doc(db, `artifacts/${appId}/public/data/atendentes`, uid), restored, {
+    merge: true,
+  });
+  try {
+    await deleteDoc(gestaoDoc.ref);
+  } catch (err) {
+    console.warn("Login: não removeu doc fantasma de gestão:", err?.message || err);
+  }
+  return { id: uid, data: () => restored };
+};
 
 import RuaDoGiz from "../assets/rua-do-giz.jpg";
 
@@ -95,22 +160,51 @@ function LoginPage() {
             console.error("Erro ao salvar perfil no users (whitelist):", err);
           }
         } else if (!snapAt.empty && auth.currentUser) {
-          // Se não está na whitelist, mas está na lista de atendentes
-          const atData = snapAt.docs[0].data() || {};
+          const uid = auth.currentUser.uid;
+          let chosen = pickAtendenteDoc(snapAt.docs);
+          try {
+            const repaired = await repairOverwrittenGestaoProfile({
+              db,
+              appId,
+              uid,
+              emailNorm,
+              docs: snapAt.docs,
+            });
+            if (repaired) chosen = repaired;
+          } catch (repairErr) {
+            console.warn("Login: falha ao reparar perfil de gestão:", repairErr?.message || repairErr);
+          }
+
+          const atData = (typeof chosen?.data === "function" ? chosen.data() : chosen?.data) || {};
+          const roleNorm = normalizeRole(
+            atData.roleNorm || atData.role || atData.cargo || "atendente"
+          );
           const perfil = {
             email: emailNorm,
             nome: atData.nome || emailNorm,
-            role: "atendente", // Força papel de atendente
+            role: roleNorm,
+            roleNorm,
+            cargo: atData.cargo || "",
             cras_id: atData.cras_id || "",
+            permissions: Array.isArray(atData.permissions) ? atData.permissions : [],
           };
           try {
             await setDoc(
-              doc(db, `artifacts/${appId}/public/data/users`, auth.currentUser.uid),
+              doc(db, `artifacts/${appId}/public/data/users`, uid),
               perfil,
               { merge: true }
             );
           } catch (err) {
             console.error("Erro ao criar perfil de usuário (atendente):", err);
+          }
+          try {
+            await setDoc(
+              doc(db, `artifacts/${appId}/public/data/users_by_email`, emailNorm),
+              perfil,
+              { merge: true }
+            );
+          } catch (err) {
+            console.error("Erro ao salvar users_by_email:", err);
           }
         }
         navigate("/");

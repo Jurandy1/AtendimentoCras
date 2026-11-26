@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import FichaEdicaoModal from './FichaEdicaoModal';
 import Card from './ui/Card';
-import { fixFirebaseStorageUrl, normalizeRole } from '../utils';
+import { fixFirebaseStorageUrl, normalizeRole, podeEditarFichaUsuario } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
 
 // Funções de formatação movidas para fora do componente
@@ -62,7 +62,7 @@ const formatTime = (timestamp) => {
 const FichaDetalhesPage = ({ usuario, historico, loading, onVoltar, modoEconomico, onCarregarHistorico, onUsuarioAtualizado }) => {
   const { userProfile } = useAuth();
   const roleNorm = userProfile?.roleNorm || normalizeRole(userProfile?.role || userProfile?.cargo);
-  const podeEditarFicha = ["psicologo", "assistente_social", "admin", "coordenador", "superintendente", "master", "super_admin"].includes(roleNorm);
+  const podeEditarFicha = podeEditarFichaUsuario(userProfile, roleNorm);
   
   // Organizar histórico por data (mais recente primeiro)
   const historicoOrdenado = useMemo(() => {

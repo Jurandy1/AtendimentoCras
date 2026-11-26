@@ -139,20 +139,12 @@ export const useGerenciarAtendentes = ({
             }
           } catch (authError) {
             if (authError.code === 'auth/email-already-in-use') {
-              try {
-                const usersRef = collection(db, `artifacts/${appId}/public/data/users`);
-                const qUser = query(usersRef, where("email", "==", dataToSave.email));
-                const snapUser = await getDocs(qUser);
-                if (!snapUser.empty) {
-                  dataToSave.uid = snapUser.docs[0].id;
-                  authUserCreatedOrUpdated = true;
-                }
-              } catch {}
-
-              if (!dataToSave.uid) {
-                const confirm = window.confirm(`O e-mail "${dataToSave.email}" já está em uso. Deseja criar/atualizar o perfil no banco de dados mesmo assim?`);
-                if (!confirm) return;
-              }
+              // Nunca reaproveitar UID de outro login no cadastro novo:
+              // isso sobrescrevia atendentes/{uid} (ex.: coordenador virou a Eliane).
+              alert(
+                `O e-mail "${dataToSave.email}" já está em uso no login. Use o e-mail da própria pessoa (outro e-mail) ou edite o usuário existente.`
+              );
+              return;
             } else {
               alert(`Erro ao criar login do usuário: ${authError.message}`);
               return;
@@ -197,6 +189,26 @@ export const useGerenciarAtendentes = ({
           savedAtendenteId = uid;
           const atendenteRef = doc(db, collectionPath, uid);
           const existing = await getDoc(atendenteRef);
+
+          if (existing.exists()) {
+            const existingData = existing.data() || {};
+            const existingNome = String(existingData.nome || "").trim().toLowerCase();
+            const newNome = String(dataToSave.nome || "").trim().toLowerCase();
+            const existingEmail = String(existingData.email || "").trim().toLowerCase();
+            const newEmail = String(dataToSave.email || "").trim().toLowerCase();
+            if (
+              existingNome &&
+              newNome &&
+              existingNome !== newNome &&
+              existingEmail &&
+              existingEmail === newEmail
+            ) {
+              alert(
+                `Já existe perfil nesse login para "${existingData.nome}". Não é permitido sobrescrever com outro nome. Cadastre a pessoa com o e-mail dela.`
+              );
+              return;
+            }
+          }
 
           const payload = { ...dataToSave, uid };
 

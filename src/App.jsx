@@ -10,7 +10,7 @@ import {
   MessageSquare, Unlock, Home, UserCheck
 } from "lucide-react";
 import { cn } from "./components/ui/cn";
-import { normalizeRole } from "./utils/helpers";
+import { normalizeRole, isTecnicoFicha } from "./utils/helpers";
 import SaoLuisLogo from "./assets/SaoLuis.png";
 
 // Importações Eager (Páginas Críticas)
@@ -540,13 +540,13 @@ function Layout({
   const [isGestaoMenuOpen, setIsGestaoMenuOpen]     = useState(false);
 
   const navItems = useMemo(() => {
-    const isPsicologo = userProfile?.cargo?.toLowerCase().includes("psic") || roleNorm === "psicologo";
+    const podeVerFichas = canAccessAtendente && isTecnicoFicha(userProfile, roleNorm);
 
     const items = [
       { to: "/home",                    icon: Home,         label: "Início",                     show: true },
       { to: "/recepcao",                icon: UserPlus,     label: "Recepção",                   show: canAccessRecepcao },
       { to: "/atendente",               icon: LayoutDashboard, label: "Painel do Atendente",     show: canAccessAtendente },
-      { to: "/fichas-usuarios",         icon: FileText,     label: "Ficha dos Usuários",         show: canAccessAtendente && isPsicologo },
+      { to: "/fichas-usuarios",         icon: FileText,     label: "Ficha dos Usuários",         show: podeVerFichas },
       { to: "/historico-observacoes",   icon: MessageSquare, label: "Histórico de Observações",  show: canAccessAtendente },
       { to: "/servicos-dia",            icon: ListChecks,   label: "Serviços do Dia",            show: canAccessServicosDia },
       { to: "/tutorial",                icon: BookOpen,     label: "Tutorial",                   show: canAccessAtendente },

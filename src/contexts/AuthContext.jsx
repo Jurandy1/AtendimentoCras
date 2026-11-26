@@ -1,9 +1,14 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from "react";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "firebase/auth";
-import { collection, query, where, getDocs, doc, setDoc, updateDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, setDoc, updateDoc, deleteDoc, deleteField } from "firebase/firestore";
 import { APP_ID } from "../constants";
 import { normalizeRole } from "../utils/helpers";
 import { auth, db, firebaseConfig } from "../firebase";
+
+const isGestaoRole = (raw) => {
+  const role = normalizeRole(raw || "");
+  return ["coordenador", "coordenadora", "admin", "superintendente", "master", "super_admin"].includes(role);
+};
 
 // Validar se as chaves existem
 const isConfigValid = firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId;
@@ -221,11 +226,95 @@ export const AuthProvider = ({ children }) => {
       // 1. Tentar buscar por UID (Mais seguro e compatível com regras estritas)
       if (uid) {
         try {
-          const qUid = query(
-            collection(db, `artifacts/${appId}/public/data/atendentes`),
-            where("uid", "==", uid)
-          );
+          const atendentesCol = collection(db, `artifacts/${appId}/public/data/atendentes`);
+          const qUid = query(atendentesCol, where("uid", "==", uid));
           const snapUid = await withTimeout(getDocs(qUid), FIRESTORE_TIMEOUT_MS);
+
+          // Reparo: se o doc do UID foi sobrescrito no cadastro (mesmo e-mail,
+          // outro doc ainda com role de gestão), restaura o perfil canônico no UID.
+          if (emailNorm) {
+            try {
+              const snapEmail = await withTimeout(
+                getDocs(query(atendentesCol, where("email", "==", emailNorm))),
+                FIRESTORE_TIMEOUT_MS
+              );
+              const gestaoDoc = snapEmail.docs.find((d) =>
+                isGestaoRole(d.data()?.roleNorm || d.data()?.role || d.data()?.cargo)
+              );
+              const uidDoc =
+                snapUid.docs.find((d) => d.id === uid) ||
+                (!snapUid.empty ? snapUid.docs[0] : null);
+
+              if (
+                gestaoDoc &&
+                uidDoc &&
+                gestaoDoc.id !== uidDoc.id &&
+                !isGestaoRole(uidDoc.data()?.roleNorm || uidDoc.data()?.role || uidDoc.data()?.cargo)
+              ) {
+                const source = gestaoDoc.data() || {};
+                const roleNorm = normalizeRole(
+                  source.roleNorm || source.role || source.cargo || "coordenador"
+                );
+                const restored = {
+                  nome: source.nome || emailNorm,
+                  email: emailNorm,
+                  uid,
+                  role: source.role || "coordenadora",
+                  roleNorm,
+                  cargo: source.cargo || "Coordenador(a)",
+                  cras_id: source.cras_id || "",
+                  tipos_atende: Array.isArray(source.tipos_atende) ? source.tipos_atende : [],
+                  salas_permitidas: Array.isArray(source.salas_permitidas)
+                    ? source.salas_permitidas
+                    : [],
+                  permissions: Array.isArray(source.permissions) ? source.permissions : [],
+                  matricula: source.matricula || null,
+                  guiche: source.guiche || "",
+                  status: source.status || "offline",
+                  emAtendimento: false,
+                  atendimentoAtualId: null,
+                  pausaInicio: null,
+                  pausaMotivo: null,
+                  senha: deleteField(),
+                  aliasIds: deleteField(),
+                  updatedAt: new Date(),
+                };
+                try {
+                  await withTimeout(
+                    setDoc(doc(db, `artifacts/${appId}/public/data/atendentes`, uid), restored, {
+                      merge: true,
+                    }),
+                    WRITE_TIMEOUT_MS
+                  );
+                  try {
+                    await withTimeout(deleteDoc(gestaoDoc.ref), WRITE_TIMEOUT_MS);
+                  } catch (delErr) {
+                    console.warn(
+                      "AuthContext: não removeu doc fantasma de gestão:",
+                      delErr?.message || delErr
+                    );
+                  }
+                } catch (writeErr) {
+                  console.warn(
+                    "AuthContext: não gravou reparo no UID (usando perfil de gestão na sessão):",
+                    writeErr?.message || writeErr
+                  );
+                }
+                await syncProfileDocs({ ...source, role: restored.role, roleNorm, cargo: restored.cargo });
+                setUserProfile({
+                  id: uid,
+                  ...restored,
+                  uid,
+                  emailNorm,
+                  roleNorm,
+                });
+                return;
+              }
+            } catch (repairErr) {
+              console.warn("AuthContext: falha no reparo de perfil sobrescrito:", repairErr?.message || repairErr);
+            }
+          }
+
           if (!snapUid.empty) {
             const data = snapUid.docs[0].data();
             await syncProfileDocs(data);

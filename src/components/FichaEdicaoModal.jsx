@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Save, Search, User, Calendar, Hash, BookOpen, Heart, Phone, Users, ArrowRight, AlertTriangle, FileText } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
-import { normalizeDate, validateCPF, normalizeRole } from '../utils';
+import { normalizeDate, validateCPF, normalizeRole, podeEditarFichaUsuario } from '../utils';
 import Button from './ui/Button';
 
 const opcoesOrigem = [
@@ -55,7 +55,7 @@ const SelectField = ({ label, name, value, onChange, icon: Icon, children, class
 const FichaEdicaoModal = ({ usuario, dadosCompletos, onSave, onClose }) => {
   const { db, appId, userProfile } = useAuth();
   const roleNorm = userProfile?.roleNorm || normalizeRole(userProfile?.role || userProfile?.cargo);
-  const podeEditarFicha = ["psicologo", "assistente_social", "admin", "coordenador", "superintendente", "master", "super_admin"].includes(roleNorm);
+  const podeEditarFicha = podeEditarFichaUsuario(userProfile, roleNorm);
   const [formData, setFormData] = useState({});
   const [loading, setLoading] = useState(false);
 

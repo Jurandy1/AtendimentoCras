@@ -67,6 +67,29 @@ export const normalizeRole = (role) => {
   return s;
 };
 
+/** Psicólogo / Assistente Social (pelo role ou pelo cargo) — quem usa Ficha dos Usuários. */
+export const isTecnicoFicha = (userProfile, roleNorm) => {
+  const fromRole = normalizeRole(roleNorm || userProfile?.roleNorm || userProfile?.role || "");
+  const fromCargo = normalizeRole(userProfile?.cargo || "");
+  const cargoRaw = String(userProfile?.cargo || "").toLowerCase();
+  return (
+    fromRole === "psicologo" ||
+    fromRole === "assistente_social" ||
+    fromCargo === "psicologo" ||
+    fromCargo === "assistente_social" ||
+    cargoRaw.includes("psic") ||
+    cargoRaw.includes("assistente social")
+  );
+};
+
+export const podeEditarFichaUsuario = (userProfile, roleNorm) => {
+  const rn = normalizeRole(roleNorm || userProfile?.roleNorm || userProfile?.role || userProfile?.cargo || "");
+  if (["psicologo", "assistente_social", "admin", "coordenador", "superintendente", "master", "super_admin"].includes(rn)) {
+    return true;
+  }
+  return isTecnicoFicha(userProfile, rn);
+};
+
 // Verifica se um termo é estritamente brasileiro
 export const isStrictlyBrazilian = (nacionalidade) => {
     const l = simplify((nacionalidade || "").toString().trim());
