@@ -14,8 +14,52 @@
   --govbr-texto-secundario: #6B7280;
 }
 
+html {
+  height: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
 body {
   font-family: 'Raleway', system-ui, -apple-system, sans-serif;
+  min-height: 100%;
+  height: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+#root {
+  min-height: 100%;
+  height: auto;
+}
+
+/* Print / captura de página inteira (Ctrl+Shift+S, Ctrl+P, etc.) */
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .app-shell {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  .app-shell > aside,
+  .app-shell header,
+  .no-print {
+    display: none !important;
+  }
+
+  .app-main {
+    overflow: visible !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
 }
 
 @layer utilities {
