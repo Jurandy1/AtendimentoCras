@@ -14,23 +14,15 @@
   --govbr-texto-secundario: #6B7280;
 }
 
-html {
-  height: auto;
-  overflow-x: hidden;
-  overflow-y: auto;
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
 }
 
 body {
   font-family: 'Raleway', system-ui, -apple-system, sans-serif;
-  min-height: 100%;
-  height: auto;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-#root {
-  min-height: 100%;
-  height: auto;
 }
 
 /* Print / captura de página inteira (Ctrl+Shift+S, Ctrl+P, etc.) */

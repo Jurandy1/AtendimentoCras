@@ -641,11 +641,11 @@ function Layout({
   };
 
   return (
-    <div className="flex min-h-screen bg-govbr-fundo font-sans app-shell">
-      {/* Sidebar Desktop — sticky para o scroll ser da página (print/screenshot full page) */}
+    <div className="flex h-screen bg-govbr-fundo overflow-hidden font-sans app-shell">
+      {/* Sidebar Desktop — fixo; só o conteúdo principal rola */}
       <aside
         className={cn(
-          "hidden md:flex flex-col bg-govbr-azul-escuro text-white shadow-xl z-20 transition-all duration-300 ease-in-out relative sticky top-0 h-screen self-start",
+          "hidden md:flex flex-col bg-govbr-azul-escuro text-white shadow-xl z-20 transition-all duration-300 ease-in-out relative h-full shrink-0",
           isSidebarOpen ? "w-72" : "w-20"
         )}
       >
@@ -775,9 +775,9 @@ function Layout({
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0 relative transition-all duration-300">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative transition-all duration-300">
         {/* Header Desktop */}
-        <header className="hidden md:flex items-center justify-between bg-white shadow-sm px-6 py-3 border-b border-govbr-borda z-10 h-16 sticky top-0">
+        <header className="hidden md:flex items-center justify-between bg-white shadow-sm px-6 py-3 border-b border-govbr-borda z-10 h-16 shrink-0">
           <div className="flex items-center gap-4">
             <div>
               <h1 className="text-xl font-bold text-govbr-texto tracking-tight leading-none">Sistema - Centro Pop</h1>
@@ -919,9 +919,9 @@ function Layout({
           )}
         </div>
 
-        {/* Conteúdo Principal — altura natural para captura de página inteira */}
-        <main className="flex-1 p-4 md:p-8 bg-govbr-fundo app-main">
-          <div className="max-w-[1600px] mx-auto w-full flex flex-col">
+        {/* Conteúdo Principal — única área com rolagem */}
+        <main className="flex-1 overflow-auto p-4 md:p-8 scroll-smooth scrollbar-thin scrollbar-thumb-govbr-borda scrollbar-track-transparent bg-govbr-fundo app-main">
+          <div className="max-w-[1600px] mx-auto w-full flex flex-col min-h-full">
             <div className="flex-1 animate-fadeIn">
               <Outlet />
             </div>
